@@ -35,12 +35,21 @@ func TestSanitizeValue(t *testing.T) {
 		{"[]", 0, false},
 		{"", 0, false},
 		{"''", 0, false},
+		{"2000-01-01T00:00:00Z", 946684800.0, true},
+		{"2000-01-01T00:00:00.000226728Z", 946684800.0, true},
+		{"2000-01-01T09:00:00+09:00", 946684800.0, true},
+		{"2000-01-01", 0, false},
+		{"1.21.5", 0, false},
+		{"12:30", 0, false},
 	}
 
 	for i, test := range tests {
 		actualOutput, err := SanitizeValue(test.Input)
 		if err != nil && test.ShouldSucceed {
 			t.Fatalf("Value snitization test %d failed with an unexpected error.\nINPUT:\n%q\nERR:\n%s", i, test.Input, err)
+		}
+		if err == nil && !test.ShouldSucceed {
+			t.Fatalf("Value sanitization test %d succeeded unexpectedly.\nINPUT:\n%q\nGOT:\n%f", i, test.Input, actualOutput)
 		}
 		if test.ShouldSucceed && actualOutput != test.ExpectedOutput {
 			t.Fatalf("Value sanitization test %d fails unexpectedly.\nGOT:\n%f\nEXPECTED:\n%f", i, actualOutput, test.ExpectedOutput)
