@@ -58,6 +58,12 @@ $ docker run --rm -it -p 9090:9090 -v $PWD/examples/prometheus.yml:/etc/promethe
 ```
 Then head over to http://localhost:9090/graph?g0.range_input=1h&g0.expr=example_value_active&g0.tab=1 or http://localhost:9090/targets to check the scraped metrics or the targets.
 
+## Null metric values
+
+JSON `null` metric values are skipped without logging conversion errors, in both
+value and object scrapes. Other values in the same object scrape are still exported.
+Null values are not replaced with zero or `NaN`.
+
 ## Using custom timestamps
 
 This exporter allows you to use a field of the metric as the (unix/epoch) timestamp for the data as an int64. However, this may lead to unexpected behaviour, as the prometheus implements a [Staleness](https://prometheus.io/docs/prometheus/latest/querying/basics/#staleness) mechanism.
