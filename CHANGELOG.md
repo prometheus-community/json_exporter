@@ -1,3 +1,7 @@
+## Unreleased
+
+* [BUGFIX] Skip null metric values without logging conversion errors or converting them to NaN. #76
+
 ## 0.8.0 / 2026-08-12
 
 * [FEATURE] Add `allow_missing_key` option to metrics #414
