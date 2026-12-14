@@ -219,7 +219,7 @@ func resultToText(r reflect.Value) []byte {
 		return []byte(strconv.FormatFloat(v.Float(), 'f', -1, 64))
 	}
 	if !v.IsValid() {
-		return []byte("<nil>")
+		return []byte("null")
 	}
 	var b bytes.Buffer
 	fmt.Fprint(&b, v.Interface())

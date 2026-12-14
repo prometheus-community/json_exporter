@@ -35,6 +35,18 @@ func TestExtractValue(t *testing.T) {
 			ExpectedOutput: "1655371",
 		},
 		{
+			Name:           "null label keeps its JSON spelling",
+			Data:           `{"id": null, "value": 4}`,
+			Path:           "{ .id }",
+			ExpectedOutput: "null",
+		},
+		{
+			Name:           "null reading keeps its JSON spelling",
+			Data:           `{"id": "node", "value": null}`,
+			Path:           "{ .value }",
+			ExpectedOutput: "null",
+		},
+		{
 			Name:           "float keeps decimals without scientific notation",
 			Data:           `{"value": 1234567.89}`,
 			Path:           "{ .value }",
