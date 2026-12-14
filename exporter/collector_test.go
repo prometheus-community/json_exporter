@@ -17,6 +17,8 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 func TestExtractValue(t *testing.T) {
@@ -68,7 +70,7 @@ func TestExtractValue(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.Name, func(t *testing.T) {
-			value, _, err := extractValue(logger, []byte(test.Data), test.Path, false, false)
+			value, _, err := extractValue(logger, []byte(test.Data), test.Path, decimalOutput, false)
 			if err != nil {
 				t.Fatalf("unexpected error: %s", err)
 			}
@@ -76,5 +78,16 @@ func TestExtractValue(t *testing.T) {
 				t.Fatalf("got %q, expected %q", value, test.ExpectedOutput)
 			}
 		})
+	}
+}
+
+func TestTimestampMetricKeepsScrapeTimeForLargeJSONNumber(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	desc := prometheus.NewDesc("test_value", "Test value", nil, nil)
+	metric := prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, 1)
+	config := JSONMetric{EpochTimestampJSONPath: "{ .ts }"}
+
+	if got := timestampMetric(logger, config, []byte(`{"ts":1700000000000}`), metric); got != metric {
+		t.Fatal("expected the original metric without an explicit timestamp")
 	}
 }
