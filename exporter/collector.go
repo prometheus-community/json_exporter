@@ -68,7 +68,7 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 					extractLabels(mc.Logger, mc.Data, m.LabelsJSONPaths)...,
 				)
 				ch <- timestampMetric(mc.Logger, m, mc.Data, metric)
-			} else {
+			} else if err != errNullValue {
 				mc.Logger.Error("Failed to convert extracted value to float64", "path", m.KeyJSONPath, "value", value, "err", err, "metric", m.Desc)
 				continue
 			}
@@ -108,7 +108,7 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 							extractLabels(mc.Logger, jdata, m.LabelsJSONPaths)...,
 						)
 						ch <- timestampMetric(mc.Logger, m, jdata, metric)
-					} else {
+					} else if err != errNullValue {
 						mc.Logger.Error("Failed to convert extracted value to float64", "path", m.ValueJSONPath, "value", value, "err", err, "metric", m.Desc)
 						continue
 					}
