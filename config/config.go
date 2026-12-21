@@ -15,7 +15,10 @@ package config
 
 import (
 	"os"
+	"sync"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	pconfig "github.com/prometheus/common/config"
 	"go.yaml.in/yaml/v2"
 )
@@ -94,4 +97,50 @@ func LoadConfig(configPath string) (Config, error) {
 	}
 
 	return config, nil
+}
+
+// SafeConfig holds the current Config and lets it be replaced while probes are running.
+type SafeConfig struct {
+	mu                  sync.RWMutex
+	c                   Config
+	configReloadSuccess prometheus.Gauge
+	configReloadSeconds prometheus.Gauge
+}
+
+func NewSafeConfig(reg prometheus.Registerer) *SafeConfig {
+	return &SafeConfig{
+		configReloadSuccess: promauto.With(reg).NewGauge(prometheus.GaugeOpts{
+			Namespace: "json_exporter",
+			Name:      "config_last_reload_successful",
+			Help:      "JSON exporter config loaded successfully.",
+		}),
+		configReloadSeconds: promauto.With(reg).NewGauge(prometheus.GaugeOpts{
+			Namespace: "json_exporter",
+			Name:      "config_last_reload_success_timestamp_seconds",
+			Help:      "Timestamp of the last successful configuration reload.",
+		}),
+	}
+}
+
+// ReloadConfig loads configPath and swaps it in. On error the previous config stays in use.
+func (sc *SafeConfig) ReloadConfig(configPath string) error {
+	c, err := LoadConfig(configPath)
+	if err != nil {
+		sc.configReloadSuccess.Set(0)
+		return err
+	}
+	sc.mu.Lock()
+	sc.c = c
+	sc.mu.Unlock()
+	sc.configReloadSuccess.Set(1)
+	sc.configReloadSeconds.SetToCurrentTime()
+	return nil
+}
+
+// Get returns the current config. Callers must not modify it: a reload
+// replaces the whole Config rather than changing it in place.
+func (sc *SafeConfig) Get() Config {
+	sc.mu.RLock()
+	defer sc.mu.RUnlock()
+	return sc.c
 }
