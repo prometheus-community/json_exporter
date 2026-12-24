@@ -28,10 +28,12 @@ func TestCollectNullValues(t *testing.T) {
 	for _, scrapeType := range []config.ScrapeType{config.ValueScrape, config.ObjectScrape} {
 		for _, allowMissingKey := range []bool{false, true} {
 			for _, tc := range []struct {
-				value string
-				want  float64
+				value     string
+				want      float64
+				wantError bool
 			}{
 				{value: "null"},
+				{value: `"null"`, wantError: true},
 				{value: "0", want: 0},
 				{value: "42", want: 42},
 				{value: "false", want: 0},
@@ -62,9 +64,9 @@ func TestCollectNullValues(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if tc.value == "null" {
+					if tc.value == "null" || tc.wantError {
 						if len(families) != 0 {
-							t.Fatalf("Expected no metrics for null, got %v", families)
+							t.Fatalf("Expected no metrics for %s, got %v", tc.value, families)
 						}
 					} else {
 						if len(families) != 1 || len(families[0].Metric) != 1 {
@@ -75,7 +77,11 @@ func TestCollectNullValues(t *testing.T) {
 							t.Fatalf("Got %v, want %v", got, tc.want)
 						}
 					}
-					if logs.Len() != 0 {
+					if tc.wantError {
+						if !bytes.Contains(logs.Bytes(), []byte("Failed to convert extracted value to float64")) {
+							t.Fatalf("Expected a conversion error, got %q", logs.String())
+						}
+					} else if logs.Len() != 0 {
 						t.Fatalf("Unexpected logs: %s", logs.String())
 					}
 				})

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -35,13 +36,7 @@ func MakeMetricName(parts ...string) string {
 	return strings.Join(parts, "_")
 }
 
-var errNullValue = errors.New("null metric value")
-
 func SanitizeValue(s string) (float64, error) {
-	if s == "null" || s == "<nil>" {
-		return 0, errNullValue
-	}
-
 	var err error
 	var value float64
 	var resultErr string
@@ -59,6 +54,9 @@ func SanitizeValue(s string) (float64, error) {
 	}
 	resultErr = resultErr + "; " + fmt.Sprintf("%s", err)
 
+	if s == "<nil>" {
+		return math.NaN(), nil
+	}
 	return value, errors.New(resultErr)
 }
 

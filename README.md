@@ -62,7 +62,7 @@ Then head over to http://localhost:9090/graph?g0.range_input=1h&g0.expr=example_
 
 JSON `null` metric values are skipped without logging conversion errors, in both
 value and object scrapes. Other values in the same object scrape are still exported.
-Null values are not replaced with zero or `NaN`.
+Null values are not replaced with zero or `NaN`. The string `"null"` still logs a conversion error.
 
 ## Using custom timestamps
 

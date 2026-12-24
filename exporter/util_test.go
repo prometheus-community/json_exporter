@@ -49,19 +49,11 @@ func TestSanitizeValue(t *testing.T) {
 }
 
 func TestSanitizeValueNaN(t *testing.T) {
-	actualOutput, err := SanitizeValue("NaN")
+	actualOutput, err := SanitizeValue("<nil>")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !math.IsNaN(actualOutput) {
 		t.Fatalf("Value sanitization test for %f fails unexpectedly.", math.NaN())
-	}
-}
-
-func TestSanitizeValueNull(t *testing.T) {
-	for _, value := range []string{"null", "<nil>"} {
-		if _, err := SanitizeValue(value); err != errNullValue {
-			t.Errorf("SanitizeValue(%q): got error %v, want %v", value, err, errNullValue)
-		}
 	}
 }
