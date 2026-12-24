@@ -1,3 +1,7 @@
+## Unreleased
+
+* [BUGFIX] Render numeric label and value paths without scientific notation #367
+
 ## 0.8.0 / 2026-08-12
 
 * [FEATURE] Add `allow_missing_key` option to metrics #414
