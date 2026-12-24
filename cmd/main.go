@@ -20,6 +20,8 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/alecthomas/kingpin/v2"
 	"github.com/prometheus-community/json_exporter/config"
@@ -57,12 +59,12 @@ func Run() {
 	logger.Info("Build context", "build", version.BuildContext())
 
 	logger.Info("Loading config file", "file", *configFile)
-	config, err := config.LoadConfig(*configFile)
-	if err != nil {
+	sc := config.NewSafeConfig(prometheus.DefaultRegisterer)
+	if err := sc.ReloadConfig(*configFile); err != nil {
 		logger.Error("Error loading config", "err", err)
 		os.Exit(1)
 	}
-	configJSON, err := json.Marshal(config)
+	configJSON, err := json.Marshal(sc.Get())
 	if err != nil {
 		logger.Error("Failed to marshal config to JSON", "err", err)
 	}
@@ -72,10 +74,19 @@ func Run() {
 		os.Exit(0)
 	}
 
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		for range hup {
+			_ = reloadConfig(sc, *configFile, logger)
+		}
+	}()
+
 	http.Handle(*metricsPath, promhttp.Handler())
 	http.HandleFunc("/probe", func(w http.ResponseWriter, req *http.Request) {
-		probeHandler(w, req, logger, config)
+		probeHandler(w, req, logger, sc.Get())
 	})
+	http.HandleFunc("/-/reload", reloadHandler(sc, *configFile, logger))
 	if *metricsPath != "/" && *metricsPath != "" {
 		landingConfig := web.LandingConfig{
 			Name:        "JSON Exporter",
@@ -100,6 +111,27 @@ func Run() {
 	if err := web.ListenAndServe(server, toolkitFlags, logger); err != nil {
 		logger.Error("Failed to start the server", "err", err)
 		os.Exit(1)
+	}
+}
+
+func reloadConfig(sc *config.SafeConfig, configFile string, logger *slog.Logger) error {
+	if err := sc.ReloadConfig(configFile); err != nil {
+		logger.Error("Error reloading config, keeping the previous config", "err", err)
+		return err
+	}
+	logger.Info("Reloaded config file", "file", configFile)
+	return nil
+}
+
+func reloadHandler(sc *config.SafeConfig, configFile string, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "This endpoint requires a POST request.", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := reloadConfig(sc, configFile, logger); err != nil {
+			http.Error(w, fmt.Sprintf("failed to reload config: %s", err), http.StatusInternalServerError)
+		}
 	}
 }
 

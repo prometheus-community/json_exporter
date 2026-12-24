@@ -64,6 +64,12 @@ This exporter allows you to use a field of the metric as the (unix/epoch) timest
 
 :warning: Including timestamps in metrics disables the staleness handling and can make data visible for longer than expected.
 
+## Reloading the configuration
+
+The exporter reloads its configuration file on `SIGHUP` or on a `POST` to `/-/reload`. If the new file fails to load, the error is logged (and returned by `/-/reload`) and the previous configuration stays in use. `json_exporter_config_last_reload_successful` shows whether the last reload worked.
+
+Files referenced by a module's `http_client_config`, such as `credentials_file` or TLS certificates, are read on each request and need no reload.
+
 ## Exposing metrics through HTTPS
 
 TLS configuration supported by this exporter can be found at [exporter-toolkit/web](https://github.com/prometheus/exporter-toolkit/blob/v0.9.0/docs/web-configuration.md)
