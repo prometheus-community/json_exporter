@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+	"time"
 
 	"github.com/Masterminds/sprig/v3"
 	"github.com/prometheus-community/json_exporter/config"
@@ -51,6 +52,12 @@ func SanitizeValue(s string) (float64, error) {
 			return 1.0, nil
 		}
 		return 0.0, nil
+	}
+	resultErr = resultErr + "; " + fmt.Sprintf("%s", err)
+
+	var t time.Time
+	if t, err = time.Parse(time.RFC3339, s); err == nil {
+		return float64(t.Unix()), nil
 	}
 	resultErr = resultErr + "; " + fmt.Sprintf("%s", err)
 
