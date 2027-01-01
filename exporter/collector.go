@@ -16,7 +16,10 @@ package exporter
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"reflect"
+	"strconv"
 	"time"
 
 	"github.com/prometheus-community/json_exporter/config"
@@ -51,7 +54,7 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, m := range mc.JSONMetrics {
 		switch m.Type {
 		case config.ValueScrape:
-			value, missing, err := extractValue(mc.Logger, mc.Data, m.KeyJSONPath, false, m.AllowMissingKey)
+			value, missing, err := extractValue(mc.Logger, mc.Data, m.KeyJSONPath, decimalOutput, m.AllowMissingKey)
 			if err != nil {
 				mc.Logger.Error("Failed to extract value for metric", "path", m.KeyJSONPath, "err", err, "metric", m.Desc)
 				continue
@@ -74,7 +77,7 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 			}
 
 		case config.ObjectScrape:
-			values, missing, err := extractValue(mc.Logger, mc.Data, m.KeyJSONPath, true, m.AllowMissingKey)
+			values, missing, err := extractValue(mc.Logger, mc.Data, m.KeyJSONPath, jsonOutput, m.AllowMissingKey)
 			if err != nil {
 				mc.Logger.Error("Failed to extract json objects for metric", "err", err, "metric", m.Desc)
 				continue
@@ -91,7 +94,7 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 						mc.Logger.Error("Failed to marshal data to json", "path", m.ValueJSONPath, "err", err, "metric", m.Desc, "data", data)
 						continue
 					}
-					value, missing, err := extractValue(mc.Logger, jdata, m.ValueJSONPath, false, m.AllowMissingKey)
+					value, missing, err := extractValue(mc.Logger, jdata, m.ValueJSONPath, decimalOutput, m.AllowMissingKey)
 					if err != nil {
 						mc.Logger.Error("Failed to extract value for metric", "path", m.ValueJSONPath, "err", err, "metric", m.Desc)
 						continue
@@ -124,15 +127,20 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
+type extractOutput int
+
+const (
+	decimalOutput extractOutput = iota
+	textOutput
+	jsonOutput
+)
+
 // Returns the last matching value at the given json path and a flag if the path was missing
-func extractValue(logger *slog.Logger, data []byte, path string, enableJSONOutput, allowMissingKey bool) (string, bool, error) {
+func extractValue(logger *slog.Logger, data []byte, path string, output extractOutput, allowMissingKey bool) (string, bool, error) {
 	var jsonData interface{}
-	buf := new(bytes.Buffer)
 
 	j := jsonpath.New("jp")
-	if enableJSONOutput {
-		j.EnableJSONOutput(true)
-	}
+	j.EnableJSONOutput(output == jsonOutput)
 	if allowMissingKey {
 		j.AllowMissingKeys(true)
 	}
@@ -147,27 +155,77 @@ func extractValue(logger *slog.Logger, data []byte, path string, enableJSONOutpu
 		return "", false, err
 	}
 
-	if err := j.Execute(buf, jsonData); err != nil {
-		logger.Error("Failed to execute jsonpath", "err", err, "path", path, "data", data)
-		return "", false, err
+	var out string
+	if output == decimalOutput {
+		// JSONPath's default text formatting uses scientific notation for large floats.
+		fullResults, err := j.FindResults(jsonData)
+		if err != nil {
+			logger.Error("Failed to execute jsonpath", "err", err, "path", path, "data", data)
+			return "", false, err
+		}
+		out = resultsToText(fullResults)
+	} else {
+		var buf bytes.Buffer
+		if err := j.Execute(&buf, jsonData); err != nil {
+			logger.Error("Failed to execute jsonpath", "err", err, "path", path, "data", data)
+			return "", false, err
+		}
+		out = buf.String()
 	}
-	if buf.Len() == 0 && allowMissingKey {
+	if len(out) == 0 && allowMissingKey {
 		return "", true, nil
 	}
 
 	// Since we are finally going to extract only float64, unquote if necessary
-	if res, err := jsonpath.UnquoteExtend(buf.String()); err == nil {
+	if res, err := jsonpath.UnquoteExtend(out); err == nil {
 		return res, false, nil
 	}
 
-	return buf.String(), false, nil
+	return out, false, nil
+}
+
+// resultsToText renders jsonpath results as space-separated text, formatting
+// float64 leaf values without scientific notation.
+func resultsToText(fullResults [][]reflect.Value) string {
+	buf := new(bytes.Buffer)
+	for _, results := range fullResults {
+		for i, r := range results {
+			text := resultToText(r)
+			if i != len(results)-1 {
+				text = append(text, ' ')
+			}
+			buf.Write(text)
+		}
+	}
+	return buf.String()
+}
+
+func resultToText(r reflect.Value) []byte {
+	v := r
+	if v.Kind() == reflect.Interface {
+		v = v.Elem()
+	}
+	switch v.Kind() {
+	case reflect.Map, reflect.Array, reflect.Slice, reflect.Struct:
+		if b, err := json.Marshal(v.Interface()); err == nil {
+			return b
+		}
+	case reflect.Float64, reflect.Float32:
+		return []byte(strconv.FormatFloat(v.Float(), 'f', -1, 64))
+	}
+	if !v.IsValid() {
+		return []byte("null")
+	}
+	var b bytes.Buffer
+	fmt.Fprint(&b, v.Interface())
+	return b.Bytes()
 }
 
 // Returns the list of labels created from the list of provided json paths
 func extractLabels(logger *slog.Logger, data []byte, paths []string) []string {
 	labels := make([]string, len(paths))
 	for i, path := range paths {
-		if result, _, err := extractValue(logger, data, path, false, false); err == nil {
+		if result, _, err := extractValue(logger, data, path, decimalOutput, false); err == nil {
 			labels[i] = result
 		} else {
 			logger.Error("Failed to extract label value", "err", err, "path", path, "data", data)
@@ -180,7 +238,7 @@ func timestampMetric(logger *slog.Logger, m JSONMetric, data []byte, pm promethe
 	if m.EpochTimestampJSONPath == "" {
 		return pm
 	}
-	ts, missing, err := extractValue(logger, data, m.EpochTimestampJSONPath, false, m.AllowMissingKey)
+	ts, missing, err := extractValue(logger, data, m.EpochTimestampJSONPath, textOutput, m.AllowMissingKey)
 	if err != nil {
 		logger.Error("Failed to extract timestamp for metric", "path", m.KeyJSONPath, "err", err, "metric", m.Desc)
 		return pm
