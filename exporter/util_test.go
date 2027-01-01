@@ -14,8 +14,13 @@
 package exporter
 
 import (
+	"context"
+	"io"
+	"log/slog"
 	"math"
 	"testing"
+
+	"github.com/prometheus-community/json_exporter/config"
 )
 
 func TestSanitizeValue(t *testing.T) {
@@ -55,5 +60,19 @@ func TestSanitizeValueNaN(t *testing.T) {
 	}
 	if !math.IsNaN(actualOutput) {
 		t.Fatalf("Value sanitization test for %f fails unexpectedly.", math.NaN())
+	}
+}
+
+func TestFetchJSONMalformedTargetReturnsError(t *testing.T) {
+	// A malformed target makes http.NewRequest fail. FetchJSON must return that
+	// error rather than dereference a nil *http.Request and panic, because the
+	// target comes straight from the request query string.
+	// Regression test for https://github.com/prometheus-community/json_exporter/issues/504
+	for _, target := range []string{":", "ht tp://x", "http://foo.com/\x7f"} {
+		f := NewJSONFetcher(context.Background(), slog.New(slog.NewTextHandler(io.Discard, nil)), config.Module{}, nil)
+		data, err := f.FetchJSON(target)
+		if err == nil {
+			t.Fatalf("FetchJSON(%q) = %q, want an error", target, data)
+		}
 	}
 }
