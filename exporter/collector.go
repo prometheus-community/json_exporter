@@ -51,7 +51,7 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, m := range mc.JSONMetrics {
 		switch m.Type {
 		case config.ValueScrape:
-			value, missing, err := extractValue(mc.Logger, mc.Data, m.KeyJSONPath, false, m.AllowMissingKey)
+			value, missing, err := extractValue(mc.Logger, mc.Data, m.KeyJSONPath, metricOutput, m.AllowMissingKey)
 			if err != nil {
 				mc.Logger.Error("Failed to extract value for metric", "path", m.KeyJSONPath, "err", err, "metric", m.Desc)
 				continue
@@ -74,7 +74,7 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 			}
 
 		case config.ObjectScrape:
-			values, missing, err := extractValue(mc.Logger, mc.Data, m.KeyJSONPath, true, m.AllowMissingKey)
+			values, missing, err := extractValue(mc.Logger, mc.Data, m.KeyJSONPath, jsonOutput, m.AllowMissingKey)
 			if err != nil {
 				mc.Logger.Error("Failed to extract json objects for metric", "err", err, "metric", m.Desc)
 				continue
@@ -91,7 +91,7 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 						mc.Logger.Error("Failed to marshal data to json", "path", m.ValueJSONPath, "err", err, "metric", m.Desc, "data", data)
 						continue
 					}
-					value, missing, err := extractValue(mc.Logger, jdata, m.ValueJSONPath, false, m.AllowMissingKey)
+					value, missing, err := extractValue(mc.Logger, jdata, m.ValueJSONPath, metricOutput, m.AllowMissingKey)
 					if err != nil {
 						mc.Logger.Error("Failed to extract value for metric", "path", m.ValueJSONPath, "err", err, "metric", m.Desc)
 						continue
@@ -124,13 +124,21 @@ func (mc JSONMetricCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
-// Returns the last matching value at the given json path and a flag if the path was missing
-func extractValue(logger *slog.Logger, data []byte, path string, enableJSONOutput, allowMissingKey bool) (string, bool, error) {
+type extractOutput int
+
+const (
+	textOutput extractOutput = iota
+	jsonOutput
+	metricOutput
+)
+
+// extractValue reports whether to skip a missing path or a null metric sample.
+func extractValue(logger *slog.Logger, data []byte, path string, output extractOutput, allowMissingKey bool) (string, bool, error) {
 	var jsonData interface{}
 	buf := new(bytes.Buffer)
 
 	j := jsonpath.New("jp")
-	if enableJSONOutput {
+	if output == jsonOutput {
 		j.EnableJSONOutput(true)
 	}
 	if allowMissingKey {
@@ -147,9 +155,22 @@ func extractValue(logger *slog.Logger, data []byte, path string, enableJSONOutpu
 		return "", false, err
 	}
 
-	if err := j.Execute(buf, jsonData); err != nil {
+	results, err := j.FindResults(jsonData)
+	if err != nil {
 		logger.Error("Failed to execute jsonpath", "err", err, "path", path, "data", data)
 		return "", false, err
+	}
+	// Rendering turns both JSON null and the string "null" into the same text.
+	if output == metricOutput && len(results) == 1 && len(results[0]) == 1 {
+		value := results[0][0]
+		if !value.IsValid() || value.Interface() == nil {
+			return "", true, nil
+		}
+	}
+	for _, group := range results {
+		if err := j.PrintResults(buf, group); err != nil {
+			return "", false, err
+		}
 	}
 	if buf.Len() == 0 && allowMissingKey {
 		return "", true, nil
@@ -167,7 +188,7 @@ func extractValue(logger *slog.Logger, data []byte, path string, enableJSONOutpu
 func extractLabels(logger *slog.Logger, data []byte, paths []string) []string {
 	labels := make([]string, len(paths))
 	for i, path := range paths {
-		if result, _, err := extractValue(logger, data, path, false, false); err == nil {
+		if result, _, err := extractValue(logger, data, path, textOutput, false); err == nil {
 			labels[i] = result
 		} else {
 			logger.Error("Failed to extract label value", "err", err, "path", path, "data", data)
@@ -180,7 +201,7 @@ func timestampMetric(logger *slog.Logger, m JSONMetric, data []byte, pm promethe
 	if m.EpochTimestampJSONPath == "" {
 		return pm
 	}
-	ts, missing, err := extractValue(logger, data, m.EpochTimestampJSONPath, false, m.AllowMissingKey)
+	ts, missing, err := extractValue(logger, data, m.EpochTimestampJSONPath, textOutput, m.AllowMissingKey)
 	if err != nil {
 		logger.Error("Failed to extract timestamp for metric", "path", m.KeyJSONPath, "err", err, "metric", m.Desc)
 		return pm
